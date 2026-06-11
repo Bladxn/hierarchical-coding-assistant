@@ -87,7 +87,7 @@ different obligations and different incentives.
 | **Scout** | *What is true of this system right now?* | Report only observations with provenance: file:line, command output, profile data, git history. Never interpret. |
 | **Theorist** | *What explains the observations? What design would satisfy the goal?* | Produce competing hypotheses — minimum two. A lone hypothesis is a bias, not a theory. |
 | **Experimentalist** | *What test would distinguish these hypotheses?* | Design the cheapest experiment that can falsify the most. Write the preregistration. Then, and only then, implement. |
-| **Adversary** | *How is this claim wrong?* | Actively attack accepted-pending claims: edge cases, race conditions, fuzzing, mutation testing, hostile code review. Rewarded for kills. |
+| **Adversary** | *How is this claim wrong?* | Attack the **preregistration first**, before implementation begins: what could pass these criteria yet violate the Mandate? Mutation-test the test suite to prove the criteria can actually fail. Then attack accepted-pending claims: edge cases, race conditions, fuzzing, hostile review. Rewarded for kills. |
 | **Replicator** | *Does it survive in a clean room?* | Re-run experiments from the ledger in a fresh container. A result that doesn't replicate is retracted automatically. |
 | **Archivist** | *What does the community already know?* | Distill the ledger: dedupe claims, maintain the map of open problems, surface relevant prior failures to active investigations. |
 | **Allocator** | *What is worth our attention?* | Run the attention economy (§5). Decide which open questions receive compute, like a funding agency with perfect auditing. |
@@ -109,6 +109,13 @@ scientific artifacts** — the Pydantic models this repo already loves, promoted
 epistemology:
 
 ```python
+class Mandate(BaseModel):
+    """The user's goal, verbatim. The axiom of the investigation: the one artifact
+    agents may interpret but can never falsify, amend, or overrule."""
+    stated_goal: str                # natural language, exactly as the user gave it
+    ratified_criteria: list[CriterionId]  # top-level acceptance criteria the user approved
+    clarifications: list[Exchange]  # answers from the intent oracle (§7)
+
 class Observation(BaseModel):
     """A reproducible fact about the system. Carries provenance, never interpretation."""
     statement: str
@@ -126,7 +133,8 @@ class Preregistration(BaseModel):
     """Success criteria, committed before implementation. Immutable once filed."""
     hypothesis: HypothesisId
     criteria: list[Criterion]       # tests that must pass, budgets that must hold
-    environment: EnvSpec            # exact container image, seeds, versions
+    serves: MandateId               # every criterion is traceable to the intent it proxies
+    environment: EnvSpec            # exact container image, seeds, versions — content-hashed
 
 class ExperimentResult(BaseModel):
     """What actually happened. Produced only by execution, never by generation."""
@@ -180,6 +188,15 @@ winning expedition's open sub-problems ("presence indicators," "permission model
 hypotheses, and the swarm recurses. The "project plan" is simply the live tree of open
 questions in the ledger, re-prioritized continuously by evidence.
 
+Parallel expeditions raise an obvious worry: when one expedition wins and the Canon advances,
+aren't every other cell's `GitRef`-pinned claims invalidated, with merge hell to follow? No —
+pinning is the design, not a fragility. A claim about an old commit stays *true*; it merely goes
+**stale**, and "does this still hold at HEAD?" is just another cheap experiment the Replicator
+runs. Losing expeditions contribute their *claims* to the ledger — above all their
+falsifications, which pin to no ref in any fragile way — and never their code. And expeditions
+are short-lived spikes by construction, built to answer a question at minimum cost; if one
+lives long enough to suffer merge conflicts, the Allocator has already failed at its job.
+
 The hierarchy of the original vision survives in exactly one form: **scoping**. Cells of agents
 form around sub-problems and dissolve when the question closes. But the relationship between a
 cell and its sub-cells is not command — it's citation. The parent consumes the child's claims.
@@ -202,6 +219,15 @@ science's market of attention and prediction markets:
   stakes discounted. Agents with strong calibration get their hypotheses funded faster. This is
   reputation, but it is earned exclusively through prediction accuracy — never through role.
 
+The Allocator also prices **rigor itself, in proportion to blast radius** — not diff size. A
+typo fix collapses the loop to its degenerate case: preregister the obvious criterion, run the
+suite once in a cached environment, done in seconds. A one-line change to an auth check gets
+the full treatment regardless of how small the diff is. And for low-blast-radius claims the
+system practices **optimistic canonization**: merge on first corroboration, run replication
+and adversarial review *asynchronously*, and retract mechanically (revert) if either fails.
+Replication-before-merge is a toll reserved for claims that are expensive to be wrong about.
+Nobody waits forty-five minutes for a ten-line change; rigor is spent where errors cost.
+
 The result is a system that is *boldest where it is cheapest to be wrong* and *most
 conservative where errors are expensive* — exactly the risk posture good engineering
 organizations aspire to and rarely achieve.
@@ -215,7 +241,10 @@ are uncontrollable. We have no excuse. Hard rules:
 
 1. **Every experiment runs in a pinned, hermetic environment** (the Docker dependency in this
    repo graduates from "sandbox someday" to the bedrock of the entire epistemology). The
-   `EnvSpec` in the preregistration is sufficient to reconstruct the run bit-for-bit.
+   `EnvSpec` in the preregistration is sufficient to reconstruct the run bit-for-bit — and it
+   is content-hashed, so identical specs share aggressively cached images and layers.
+   Hermeticity that rebuilds the world per experiment would grind velocity to a halt;
+   reproducibility must be cheap or it will be circumvented.
 2. **Results are produced only by execution.** An LLM predicting "these tests would pass" is a
    hypothesis, never a result. The boundary between *generated text* and *observed output* is
    the system's most sacred type distinction.
@@ -223,12 +252,48 @@ are uncontrollable. We have no excuse. Hard rules:
    preregistration and the artifact ref — never the original agent's reasoning — so it cannot
    inherit the original's blind spots.
 4. **Flakiness is a first-class research subject.** An inconclusive verdict spawns its own
-   investigation rather than a retry-until-green loop. The swarm treats nondeterminism as a bug
-   in the universe and hunts it.
+   investigation rather than a retry-until-green loop or an infinite retraction spiral: the
+   offending test is quarantined into the **Metaphysics queue** — nondeterminism under study —
+   so the Canon keeps moving while the swarm hunts the bug in its universe.
 
 ---
 
-## 7. What This Means for the Code in This Repo
+## 7. The Bootstrap: How Intent Enters the System
+
+Everything above assumes a goal. Where does it come from, and what protects it?
+
+The user's stated goal becomes the ledger's root artifact: the **Mandate**. It is deliberately
+neither an `Observation` (it is not a fact about the system) nor a `Hypothesis` (the swarm must
+never be able to falsify the user's intent). It is the axiom of the investigation — the one
+artifact agents interpret but cannot overrule.
+
+Interpretation is where the scientific machinery picks it up. Theorists post competing
+*readings* of the Mandate as ordinary hypotheses ("'fast' means p99 latency" vs. "'fast' means
+cold-start time"), and rival interpretations are discriminated like any other rivals — except
+that here the cheapest, highest-information experiment available is **asking the user a
+question**. Clarifying questions are experiments run against the only ground-truth oracle for
+requirements. No amount of internal rigor can falsify a misreading of intent from the inside;
+every artifact in the system would be consistent with the misreading. Intent is testable only
+at its source.
+
+This closes the deepest hole in any self-verifying system — the flawed oracle. Mutation
+testing catches *weak* criteria (tests that cannot fail); the Adversary's pre-implementation
+attack catches *gameable* criteria; but only the user can catch *wrong* criteria that
+faithfully verify a misunderstanding. So every `Preregistration` traces to the Mandate it
+serves, and top-level acceptance criteria are surfaced for **user ratification** before the
+swarm commits serious resources to them.
+
+The user never touches the raw ledger. They interact through exactly two narrow surfaces:
+
+1. **Ratifying top-level acceptance criteria** — "this is what done will mean; confirm."
+2. **Answering discrimination questions** — only when rival interpretations genuinely conflict
+   and no cheaper evidence can separate them.
+
+Everything below those two surfaces, the swarm self-directs.
+
+---
+
+## 8. What This Means for the Code in This Repo
 
 The path from today's skeleton to the laboratory, deliberately incremental:
 
@@ -240,22 +305,29 @@ one: no `ExperimentResult` without an actual `pytest` run in a subprocess.
 
 **Phase B — Falsification Infrastructure (replaces Sprints 5–6).**
 Preregistration enforcement (criteria are committed and hashed before implementation begins),
-hermetic execution in Docker, and the Replicator. At the end of Phase B, the system can take a
-bug report and produce a canonized fix with replicated evidence — slowly, but *provably*.
+hermetic execution in Docker — with content-hashed `EnvSpec` and image caching from day one,
+or build times will strangle the loop — and the Replicator. At the end of Phase B, the system
+can take a bug report and produce a canonized fix with replicated evidence — slowly, but
+*provably*.
 
 **Phase C — The Adversary and the Swarm (replaces Sprints 7–10).**
 Multiple concurrent cells over a shared ledger, isolated git worktrees per expedition, the
 Adversary function with mutation testing and property-based attack generation, and mechanical
-canonization (merge gated on claim status, not agent say-so).
+canonization (merge gated on claim status, not agent say-so). The Adversary ships with a
+**minimal bounty mechanism** — a flat reward per confirmed kill, weighted by the claim's blast
+radius — because an adversary without a gradient attacks whatever is nearest rather than
+whatever matters.
 
 **Phase D — The Economy (new).**
-Stakes, calibration tracking, and the Allocator. This is where the swarm stops being a fancier
-pipeline and becomes a self-directing research community: point it at a repository and a goal,
-and the tree of open questions — the plan — grows, competes, and prunes itself.
+Upgrade Phase C's flat bounties into the full market: stakes, calibration tracking, and the
+Allocator, all anchored to hard external token/dollar budgets so the economy cannot inflate
+itself. This is where the swarm stops being a fancier pipeline and becomes a self-directing
+research community: point it at a repository and a goal, and the tree of open questions — the
+plan — grows, competes, and prunes itself.
 
 ---
 
-## 8. Principles (the short version)
+## 9. Principles (the short version)
 
 1. **Code is a claim; running it is the only argument.**
 2. **Two hypotheses minimum. One hypothesis is a bias with confidence.**
@@ -264,7 +336,10 @@ and the tree of open questions — the plan — grows, competes, and prunes itse
 5. **A claim isn't knowledge until a stranger replicates it and an enemy fails to kill it.**
 6. **Failure is a publication. Dead branches are the map's most valuable markings.**
 7. **Authority merges nothing. Evidence merges everything.**
-8. **The plan is the set of open questions, and it belongs to no one.**
+8. **Attack the criteria before the code. A test that cannot fail proves nothing.**
+9. **Spend rigor where errors cost. Blast radius, not diff size, prices the loop.**
+10. **The Mandate is the only unfalsifiable artifact — and the user its only oracle.**
+11. **The plan is the set of open questions, and it belongs to no one.**
 
 ---
 

@@ -64,6 +64,11 @@ swarm run "fix the failing test" --repo /path/to/repo
 swarm ledger show /path/to/repo/.swarm-ledger
 ```
 
+**Read [`PROMPTING.md`](PROMPTING.md) before your first real run** — in this
+system your goal statement (the Mandate) is the axiom every safeguard checks
+against, and the guide covers how to write one, prepare the target repo, and
+read the evidence trail.
+
 The demo deliberately tries a *wrong* hypothesis first: its patch is
 falsified by real test execution, the rival hypothesis is then corroborated,
 replicated in a clean room, and canonized onto the demo repo's main branch.

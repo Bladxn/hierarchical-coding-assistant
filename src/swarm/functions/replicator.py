@@ -6,8 +6,11 @@ the original result's outcomes — so it cannot inherit the original run's
 blind spots. A fresh clone is created, the patch is re-applied (the runner
 asserts the pinned tree sha is reproduced), and the criteria are re-run.
 
-A replication that contradicts the original verdict triggers an automatic
-Retraction.
+A first replication that contradicts the original verdict is not taken at
+face value: further independent replications run to separate determinism
+from flakiness (VISION §6). Unanimous contradiction -> Retraction.
+Mixed verdicts -> a MetaphysicsTicket quarantines the result for study;
+nondeterminism is a research subject, not grounds for retraction.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from pathlib import Path
 from swarm.artifacts import (
     Artifact,
     ExperimentResult,
+    MetaphysicsTicket,
     PatchArtifact,
     Preregistration,
     Retraction,
@@ -49,31 +53,58 @@ def replicate_result(
     target_repo: Path | str,
     runner: Runner,
     signer: Signer,
+    reruns: int = 2,
 ) -> list[Artifact]:
-    """Resolve a result's prereg+patch, replicate, retract on contradiction.
+    """Resolve a result's prereg+patch, replicate, and adjudicate.
 
-    Returns the artifacts to append: the replication, plus a Retraction if
-    the verdicts disagree.
+    Returns the artifacts to append: every replication run, plus either a
+    Retraction (replications unanimously contradict the original) or a
+    MetaphysicsTicket (replications disagree among themselves). A single
+    agreeing replication ends the matter, as before.
     """
     original: ExperimentResult = view.get(result_id)
     prereg = view.get(original.preregistration)
     patch = view.get(original.patch)
-    replication = replicate(
-        prereg,
-        patch,
-        target_repo=target_repo,
-        runner=runner,
-        signer=signer,
-        replication_of=result_id,
-    )
-    artifacts: list[Artifact] = [replication]
-    if replication.verdict != original.verdict:
+
+    def run_once() -> ExperimentResult:
+        return replicate(
+            prereg,
+            patch,
+            target_repo=target_repo,
+            runner=runner,
+            signer=signer,
+            replication_of=result_id,
+        )
+
+    replications = [run_once()]
+    if replications[0].verdict != original.verdict:
+        # contradiction: gather evidence before judging
+        for _ in range(reruns):
+            replications.append(run_once())
+
+    artifacts: list[Artifact] = list(replications)
+    verdicts = [r.verdict for r in replications]
+    if verdicts[0] == original.verdict:
+        return artifacts
+    if all(v == verdicts[0] for v in verdicts):
         artifacts.append(
             Retraction(
                 retracts=result_id,
                 reason=(
-                    f"replication verdict {replication.verdict!r} contradicts "
-                    f"original {original.verdict!r}"
+                    f"{len(verdicts)} independent replication(s) returned "
+                    f"{verdicts[0]!r}, contradicting original {original.verdict!r}"
+                ),
+            )
+        )
+    else:
+        artifacts.append(
+            MetaphysicsTicket(
+                result=result_id,
+                verdicts=[original.verdict, *verdicts],
+                reason=(
+                    "replication verdicts disagree across "
+                    f"{len(verdicts)} clean-room runs: nondeterministic result "
+                    "quarantined for study"
                 ),
             )
         )

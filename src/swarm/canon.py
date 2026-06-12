@@ -60,6 +60,10 @@ def evaluate(ledger: Ledger, result_id: ArtifactId) -> CanonDecision:
         reasons.append("a replication contradicts the result")
     if view.retraction_of(result_id) is not None:
         reasons.append("result has been retracted")
+    if view.metaphysics_for(result_id) is not None:
+        reasons.append(
+            "result is quarantined as nondeterministic (metaphysics queue)"
+        )
 
     attacks = view.attacks_on(result.preregistration)
     if not any(a.verdict == "survived" for a in attacks):

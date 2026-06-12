@@ -26,6 +26,7 @@ from swarm.artifacts import (
     ExperimentResult,
     Hypothesis,
     Mandate,
+    MetaphysicsTicket,
     Observation,
     Preregistration,
     Retraction,
@@ -48,6 +49,10 @@ class LedgerTamperedError(Exception):
     """The event chain does not verify — the ledger was edited out of band."""
 
 
+class ArtifactTooLargeError(ValueError):
+    """The artifact's serialized payload exceeds the ledger's size cap."""
+
+
 class Envelope(BaseModel):
     seq: int
     ts: datetime
@@ -64,8 +69,9 @@ def _chain_hash(prev_hash: str, content_hash_: str) -> str:
 
 
 class Ledger:
-    def __init__(self, path: Path | str):
+    def __init__(self, path: Path | str, *, max_artifact_bytes: int = 512 * 1024):
         self.path = Path(path)
+        self.max_artifact_bytes = max_artifact_bytes
         self.path.mkdir(parents=True, exist_ok=True)
         self._events_file = self.path / "events.jsonl"
         self._key_file = self.path / "key"
@@ -114,6 +120,13 @@ class Ledger:
         artifact_id = mint_id(artifact.kind, chash)
         if artifact_id in self._index:
             return ArtifactId(artifact_id)  # content-addressed: idempotent
+        payload_bytes = len(artifact.model_dump_json().encode())
+        if payload_bytes > self.max_artifact_bytes:
+            # rejected before any write, so the chain never carries it
+            raise ArtifactTooLargeError(
+                f"{artifact.kind} payload is {payload_bytes} bytes "
+                f"(cap: {self.max_artifact_bytes}); truncate evidence/edits first"
+            )
         if isinstance(artifact, ExperimentResult):
             if not self.signer().verify(artifact):
                 raise UnsignedResultError(
@@ -262,6 +275,12 @@ class LedgerView:
     def retraction_of(self, result_id: ArtifactId | str) -> Retraction | None:
         rets = [r for r in self._ledger.all(Retraction) if r.retracts == result_id]
         return rets[-1] if rets else None
+
+    def metaphysics_for(self, result_id: ArtifactId | str) -> MetaphysicsTicket | None:
+        tickets = [
+            t for t in self._ledger.all(MetaphysicsTicket) if t.result == result_id
+        ]
+        return tickets[-1] if tickets else None
 
     def trail(self) -> list[Envelope]:
         return self._ledger.trail()

@@ -22,6 +22,7 @@ KIND_PREFIXES: dict[str, str] = {
     "attack": "att",
     "claim": "clm",
     "retraction": "ret",
+    "metaphysics": "mta",
 }
 
 

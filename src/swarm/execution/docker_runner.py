@@ -28,6 +28,7 @@ from swarm.execution.provenance import Signer
 from swarm.execution.runner import RunnerUnavailable, execute_experiment, parse_junit
 from swarm.execution.workspace import Workspace
 from swarm.ids import ArtifactId
+from swarm.textutil import head_tail
 
 _DOCKERFILE = """\
 FROM {base}
@@ -139,7 +140,7 @@ class DockerRunner:
         evidence = Evidence(
             command=" ".join(argv),
             exit_code=proc.returncode,
-            output_excerpt=(proc.stdout + proc.stderr)[-2000:],
+            output_excerpt=head_tail(proc.stdout + proc.stderr, 1000, 1000),
         )
         if isinstance(criterion, CommandCriterion):
             passed = proc.returncode == criterion.expect_exit

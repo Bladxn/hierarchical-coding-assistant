@@ -16,6 +16,7 @@ from swarm.ids import ArtifactId
 from swarm.ledger import LedgerView
 from swarm.providers.base import LLMProvider
 from swarm.functions.schemas import PatchDraft, PreregDraft
+from swarm.textutil import head_tail
 
 _PREREG_SYSTEM = (
     "You are the Experimentalist function of a scientific software swarm, "
@@ -85,7 +86,7 @@ def _workspace_sources(workspace: Workspace) -> str:
         if ".git" in path.parts:
             continue
         rel = path.relative_to(workspace.path)
-        text = path.read_text()[:_MAX_FILE_CHARS]
+        text = head_tail(path.read_text(), _MAX_FILE_CHARS - 2000, 2000)
         chunks.append(f"--- {rel} ---\n{text}")
     return "\n\n".join(chunks)
 

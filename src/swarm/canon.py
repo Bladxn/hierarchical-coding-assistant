@@ -115,11 +115,14 @@ def canonize(
     )
 
     # Land the change: re-apply the pinned edits on the target's main line.
+    # Stage only the pinned paths — `add -A` would sweep unrelated untracked
+    # files (e.g. the repo-local .swarm-ledger) into the commit and the tree
+    # check below would rightly refuse it.
     for edit in patch.edits:
         dest = target / edit.path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(edit.new_content)
-    _git(target, "add", "-A")
+    _git(target, "add", "--", *(edit.path for edit in patch.edits))
     _git(
         target,
         "-c",

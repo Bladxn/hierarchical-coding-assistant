@@ -18,28 +18,14 @@ from swarm.execution.docker_runner import DockerRunner
 from swarm.execution.subprocess_runner import SubprocessRunner
 from swarm.graph.loop import build_loop, file_mandate, initial_state
 from swarm.ledger import Ledger
-
-_SUMMARY_FIELDS = (
-    "stated_goal",
-    "statement",
-    "claim",
-    "verdict",
-    "status",
-    "reason",
-)
-
-
-def _summarize(payload: dict) -> str:
-    parts = []
-    for field in _SUMMARY_FIELDS:
-        if field in payload and payload[field]:
-            parts.append(f"{field}={str(payload[field])[:80]!r}")
-    return "  ".join(parts)
+from swarm.textutil import summarize_payload
 
 
 def print_trail(ledger: Ledger, out=sys.stdout) -> None:
     for env in ledger.trail():
-        out.write(f"{env.seq:>3}  {env.kind:<18} {env.artifact_id}  {_summarize(env.payload)}\n")
+        out.write(
+            f"{env.seq:>3}  {env.kind:<18} {env.artifact_id}  {summarize_payload(env.payload)}\n"
+        )
 
 
 def _select_runner(name: str):
@@ -143,6 +129,27 @@ def cmd_providers(args) -> int:
     return 0
 
 
+def cmd_serve(args) -> int:
+    try:
+        import uvicorn
+
+        from swarm.server.app import create_app
+    except ImportError:
+        sys.exit(
+            "the dashboard needs the server extra: pip install 'swarm[server]' "
+            "(or: pip install fastapi uvicorn)"
+        )
+    if args.host not in ("127.0.0.1", "localhost"):
+        print(
+            "warning: binding beyond localhost — the settings endpoint writes "
+            "API keys and has no auth; only do this on a trusted network",
+            file=sys.stderr,
+        )
+    print(f"swarm dashboard: http://{args.host}:{args.port}")
+    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
 def cmd_ledger_show(args) -> int:
     ledger = Ledger(Path(args.dir))
     ledger.verify_chain()
@@ -184,6 +191,11 @@ def main(argv: list[str] | None = None) -> int:
 
     providers = sub.add_parser("providers", help="list providers and key status")
     providers.set_defaults(fn=cmd_providers)
+
+    serve = sub.add_parser("serve", help="start the web dashboard")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.set_defaults(fn=cmd_serve)
 
     ledger = sub.add_parser("ledger", help="ledger utilities")
     ledger_sub = ledger.add_subparsers(dest="ledger_command", required=True)

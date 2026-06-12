@@ -11,7 +11,7 @@ from typing import Sequence
 
 from pydantic import BaseModel
 
-from swarm.providers.base import TModel, assert_safe_schema
+from swarm.providers.base import TModel, Usage, assert_safe_schema
 
 
 class ScriptExhausted(RuntimeError):
@@ -24,6 +24,7 @@ class ScriptedProvider:
             schema: deque(responses) for schema, responses in script.items()
         }
         self.calls: list[tuple[type[BaseModel], str]] = []
+        self.last_usage: Usage | None = None
 
     def parse(
         self,
@@ -45,4 +46,5 @@ class ScriptedProvider:
             raise TypeError(
                 f"scripted response {type(response).__name__} does not match {schema.__name__}"
             )
+        self.last_usage = Usage()  # offline: zero tokens, zero cost
         return response

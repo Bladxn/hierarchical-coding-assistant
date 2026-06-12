@@ -70,17 +70,17 @@ def test_exhaustion_raises_last_error():
 def test_delay_is_capped():
     fn, _ = make_flaky([TransientError()] * 5)
     sleeps: list[float] = []
-    with pytest.raises(TransientError):
-        call_with_retries(
-            fn,
-            retryable=(TransientError,),
-            max_attempts=6,
-            base_delay=10.0,
-            max_delay=15.0,
-            sleep=sleeps.append,
-            rng=lambda: 1.0,
-        )
-    assert max(sleeps) == 15.0
+    result = call_with_retries(
+        fn,
+        retryable=(TransientError,),
+        max_attempts=6,
+        base_delay=10.0,
+        max_delay=15.0,
+        sleep=sleeps.append,
+        rng=lambda: 1.0,
+    )
+    assert result == "ok"
+    assert sleeps == [10.0, 15.0, 15.0, 15.0, 15.0]
 
 
 def test_zero_attempts_rejected():

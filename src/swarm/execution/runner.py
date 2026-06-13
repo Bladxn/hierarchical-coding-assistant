@@ -34,6 +34,7 @@ from swarm.execution.provenance import Signer, runner_scope
 from swarm.execution.workspace import Workspace
 from swarm.hashing import content_hash, sha256_text
 from swarm.ids import ArtifactId
+from swarm.textutil import head_tail
 
 
 Evaluator = Callable[
@@ -143,7 +144,7 @@ def _evaluate_test(
                                 output_excerpt=timeout_detail)
             return outcome, evidence
 
-        excerpt = (proc.stdout + proc.stderr)[-2000:]
+        excerpt = head_tail(proc.stdout + proc.stderr, 1000, 1000)
         evidence = Evidence(
             command=" ".join(argv),
             cwd=str(workspace.path),
@@ -197,7 +198,7 @@ def _evaluate_command(
         command=" ".join(argv),
         cwd=str(workspace.path),
         exit_code=proc.returncode,
-        output_excerpt=(proc.stdout + proc.stderr)[-2000:],
+        output_excerpt=head_tail(proc.stdout + proc.stderr, 1000, 1000),
     )
     passed = proc.returncode == criterion.expect_exit
     detail = f"exit {proc.returncode} (expected {criterion.expect_exit})"

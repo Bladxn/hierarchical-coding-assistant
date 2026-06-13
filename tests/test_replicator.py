@@ -70,9 +70,12 @@ def test_contradicting_replication_triggers_retraction(
         target_repo=repo,
         runner=_ContradictingRunner(runner),
         signer=ledger.signer(),
+        reruns=1,
     )
-    assert len(artifacts) == 2
-    retraction = artifacts[1]
+    # two unanimous contradicting replications, then the retraction
+    assert len(artifacts) == 3
+    assert all(isinstance(a, ExperimentResult) for a in artifacts[:2])
+    retraction = artifacts[2]
     assert isinstance(retraction, Retraction)
     assert retraction.retracts == rid
     for artifact in artifacts:

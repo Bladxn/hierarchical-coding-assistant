@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>swarm — laboratory dashboard</title>
+<style>
+  :root {
+    --bg: #10141a; --panel: #161c24; --panel2: #1c242f; --line: #2a3442;
+    --text: #d7dee8; --dim: #7d8a9c; --accent: #4cc38a; --accent2: #6aa9ff;
+    --warn: #e5b567; --bad: #e0626c;
+    font-size: 15px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 1.2rem;
+    padding: 0.9rem 1.4rem; border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 1.05rem; margin: 0; letter-spacing: 0.08em; }
+  header h1 .dot { color: var(--accent); }
+  nav { display: flex; gap: 0.25rem; margin-left: auto; }
+  nav button {
+    background: none; border: 1px solid transparent; color: var(--dim);
+    font: inherit; padding: 0.35rem 0.9rem; cursor: pointer; border-radius: 6px;
+  }
+  nav button.active { color: var(--text); border-color: var(--line); background: var(--panel); }
+  main { padding: 1.2rem 1.4rem; max-width: 1100px; margin: 0 auto; }
+  .view { display: none; }
+  .view.active { display: block; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 1.1rem 1.2rem; margin-bottom: 1rem;
+  }
+  h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.14em;
+       color: var(--dim); margin: 0 0 0.9rem; }
+  label { display: block; font-size: 0.75rem; color: var(--dim); margin: 0.6rem 0 0.2rem; }
+  input, select {
+    width: 100%; background: var(--panel2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 0.45rem 0.6rem;
+    font: inherit;
+  }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 1rem; }
+  button.primary {
+    margin-top: 1rem; background: var(--accent); color: #0c1117; border: none;
+    font: inherit; font-weight: 700; padding: 0.55rem 1.4rem;
+    border-radius: 6px; cursor: pointer;
+  }
+  button.primary:disabled { opacity: 0.5; cursor: default; }
+  .error { color: var(--bad); font-size: 0.8rem; margin-top: 0.6rem; white-space: pre-wrap; }
+  /* run list */
+  table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+  th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 400; }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover { background: var(--panel2); }
+  .pill { padding: 0.1rem 0.55rem; border-radius: 99px; font-size: 0.7rem; }
+  .pill.running { background: #2b3a52; color: var(--accent2); }
+  .pill.finished { background: #233b2f; color: var(--accent); }
+  .pill.error { background: #46262b; color: var(--bad); }
+  /* live feed */
+  #meter { display: flex; gap: 1.6rem; flex-wrap: wrap; font-size: 0.8rem; }
+  #meter .stat b { display: block; font-size: 1.15rem; color: var(--text); }
+  #meter .stat { color: var(--dim); }
+  #chips { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
+  #chips button {
+    background: var(--panel2); border: 1px solid var(--line); color: var(--dim);
+    font: inherit; font-size: 0.7rem; padding: 0.15rem 0.7rem;
+    border-radius: 99px; cursor: pointer;
+  }
+  #chips button.on { color: var(--text); border-color: var(--accent); }
+  #feed { display: flex; flex-direction: column; gap: 0.45rem; }
+  .artifact {
+    border: 1px solid var(--line); border-left: 3px solid var(--accent2);
+    border-radius: 6px; padding: 0.5rem 0.7rem; font-size: 0.78rem;
+    background: var(--panel2);
+  }
+  .artifact .head { display: flex; gap: 0.8rem; color: var(--dim); }
+  .artifact .kind { color: var(--accent2); min-width: 11rem; }
+  .artifact.experiment_result, .artifact.claim { border-left-color: var(--accent); }
+  .artifact.experiment_result .kind, .artifact.claim .kind { color: var(--accent); }
+  .artifact.attack, .artifact.retraction { border-left-color: var(--bad); }
+  .artifact.attack .kind, .artifact.retraction .kind { color: var(--bad); }
+  .artifact.metaphysics { border-left-color: var(--warn); }
+  .artifact.metaphysics .kind { color: var(--warn); }
+  .artifact .summary { margin-top: 0.25rem; word-break: break-word; white-space: pre-wrap; }
+  #run-verdict { margin-top: 0.9rem; font-size: 0.85rem; }
+  #run-verdict.ok { color: var(--accent); }
+  #run-verdict.bad { color: var(--warn); }
+  /* settings */
+  .keyrow { display: grid; grid-template-columns: 11rem 1fr 9rem; gap: 0.8rem; align-items: center;
+            padding: 0.45rem 0; border-bottom: 1px solid var(--line); }
+  .keyrow:last-child { border-bottom: none; }
+  .keyrow .name { font-size: 0.8rem; }
+  .keyrow .hint { font-size: 0.72rem; color: var(--dim); text-align: right; }
+  .keyrow .hint.set { color: var(--accent); }
+  .muted { color: var(--dim); font-size: 0.78rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>swarm<span class="dot">.</span>laboratory</h1>
+  <span class="muted">evidence merges everything</span>
+  <nav>
+    <button data-view="runs" class="active">Runs</button>
+    <button data-view="new">New Run</button>
+    <button data-view="settings">Settings</button>
+  </nav>
+</header>
+<main>
+
+  <!-- ====== runs list ====== -->
+  <section id="view-runs" class="view active">
+    <div class="panel">
+      <h2>Runs</h2>
+      <table>
+        <thead><tr><th>started</th><th>goal</th><th>provider</th><th>status</th><th>verdict</th></tr></thead>
+        <tbody id="run-rows"><tr><td colspan="5" class="muted">no runs yet — start one under “New Run”</td></tr></tbody>
+      </table>
+    </div>
+    <div class="panel" id="run-detail" style="display:none">
+      <h2 id="run-title">Run</h2>
+      <div id="meter">
+        <span class="stat"><b id="m-calls">0</b>LLM calls</span>
+        <span class="stat"><b id="m-in">0</b>input tok</span>
+        <span class="stat"><b id="m-out">0</b>output tok</span>
+        <span class="stat"><b id="m-cache">0</b>cache-read tok</span>
+        <span class="stat"><b id="m-cost">$0</b>est. cost</span>
+      </div>
+      <div id="run-verdict"></div>
+      <hr style="border-color: var(--line); margin: 1rem 0">
+      <div id="chips"></div>
+      <div id="feed"></div>
+    </div>
+  </section>
+
+  <!-- ====== new run ====== -->
+  <section id="view-new" class="view">
+    <div class="panel">
+      <h2>New Run</h2>
+      <label for="f-goal">goal (the Mandate — what should be true when we're done)</label>
+      <input id="f-goal" placeholder="fix the failing test in buggy_calc">
+      <label for="f-repo">target repository path</label>
+      <input id="f-repo" placeholder="/path/to/repo">
+      <div class="row">
+        <div>
+          <label for="f-provider">provider</label>
+          <select id="f-provider"></select>
+        </div>
+        <div>
+          <label for="f-model">model <span class="muted">(blank = provider default)</span></label>
+          <input id="f-model" placeholder="">
+        </div>
+      </div>
+      <div class="row3">
+        <div>
+          <label for="f-budget-usd">budget USD <span class="muted">(hard halt)</span></label>
+          <input id="f-budget-usd" type="number" step="0.01" min="0" placeholder="none">
+        </div>
+        <div>
+          <label for="f-budget-tok">budget tokens</label>
+          <input id="f-budget-tok" type="number" step="1000" min="0" placeholder="none">
+        </div>
+        <div>
+          <label for="f-iter">max iterations</label>
+          <input id="f-iter" type="number" value="3" min="1">
+        </div>
+      </div>
+      <button class="primary" id="f-go">Launch investigation</button>
+      <div class="error" id="f-error"></div>
+    </div>
+  </section>
+
+  <!-- ====== settings ====== -->
+  <section id="view-settings" class="view">
+    <div class="panel">
+      <h2>Provider keys</h2>
+      <p class="muted">Saved to <code>~/.swarm/.env</code> (chmod 600). The server never
+      returns key values — only a masked tail. Leave a field blank to keep the current value;
+      type <code>-</code> to delete a stored key.</p>
+      <div id="keyrows"></div>
+      <button class="primary" id="k-save">Save keys</button>
+      <div class="error" id="k-error"></div>
+    </div>
+  </section>
+
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let activeSource = null;
+
+/* ---------- nav ---------- */
+document.querySelectorAll("nav button").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+    btn.classList.add("active");
+    $("view-" + btn.dataset.view).classList.add("active");
+    if (btn.dataset.view === "runs") refreshRuns();
+    if (btn.dataset.view === "settings") loadKeys();
+  };
+});
+
+/* ---------- providers dropdown ---------- */
+async function loadProviders() {
+  const status = await (await fetch("/api/providers")).json();
+  const sel = $("f-provider");
+  sel.innerHTML = "";
+  const auto = document.createElement("option");
+  auto.value = "auto"; auto.textContent = "auto (first configured)";
+  sel.appendChild(auto);
+  for (const [name, info] of Object.entries(status).sort()) {
+    const opt = document.createElement("option");
+    const ready = info.key_set ? "✓" : "✗ needs " + info.key_env;
+    opt.value = name;
+    opt.textContent = `${name} ${ready}` + (info.default_model ? ` — ${info.default_model}` : "");
+    sel.appendChild(opt);
+  }
+}
+
+/* ---------- new run ---------- */
+$("f-go").onclick = async () => {
+  $("f-error").textContent = "";
+  $("f-go").disabled = true;
+  const spec = {
+    goal: $("f-goal").value.trim(),
+    repo: $("f-repo").value.trim(),
+    provider: $("f-provider").value,
+    model: $("f-model").value.trim() || null,
+    max_iterations: parseInt($("f-iter").value || "3"),
+    budget_usd: $("f-budget-usd").value ? parseFloat($("f-budget-usd").value) : null,
+    budget_tokens: $("f-budget-tok").value ? parseInt($("f-budget-tok").value) : null,
+  };
+  try {
+    const resp = await fetch("/api/runs", {
+      method: "POST", headers: {"content-type": "application/json"},
+      body: JSON.stringify(spec),
+    });
+    const body = await resp.json();
+    if (!resp.ok) throw new Error(body.detail || resp.statusText);
+    document.querySelector('nav button[data-view="runs"]').click();
+    openRun(body.run_id, body);
+  } catch (err) {
+    $("f-error").textContent = String(err.message || err);
+  } finally {
+    $("f-go").disabled = false;
+  }
+};
+
+/* ---------- runs list ---------- */
+async function refreshRuns() {
+  const runs = await (await fetch("/api/runs")).json();
+  const tbody = $("run-rows");
+  if (!runs.length) return;
+  tbody.innerHTML = "";
+  for (const run of runs) {
+    const tr = document.createElement("tr");
+    tr.className = "clickable";
+    tr.innerHTML = `
+      <td>${new Date(run.started).toLocaleTimeString()}</td>
+      <td>${escapeHtml(run.spec.goal.slice(0, 60))}</td>
+      <td>${run.spec.provider}${run.spec.model ? " / " + run.spec.model : ""}</td>
+      <td><span class="pill ${run.status}">${run.status}</span></td>
+      <td>${escapeHtml(run.verdict || "—")}</td>`;
+    tr.onclick = () => openRun(run.run_id, run);
+    tbody.appendChild(tr);
+  }
+}
+
+/* ---------- live run view ---------- */
+const KINDS = ["mandate","observation","hypothesis","preregistration","attack",
+               "patch","experiment_result","claim","retraction","metaphysics"];
+let kindFilter = new Set(KINDS);
+
+function buildChips() {
+  const chips = $("chips");
+  chips.innerHTML = "";
+  for (const kind of KINDS) {
+    const b = document.createElement("button");
+    b.textContent = kind; b.classList.add("on");
+    b.onclick = () => {
+      if (kindFilter.has(kind)) { kindFilter.delete(kind); b.classList.remove("on"); }
+      else { kindFilter.add(kind); b.classList.add("on"); }
+      document.querySelectorAll("#feed .artifact").forEach(el => {
+        el.style.display = kindFilter.has(el.dataset.kind) ? "" : "none";
+      });
+    };
+    chips.appendChild(b);
+  }
+}
+
+function openRun(runId, info) {
+  if (activeSource) { activeSource.close(); activeSource = null; }
+  $("run-detail").style.display = "";
+  $("run-title").textContent = `Run ${runId} — ${info.spec.goal}`;
+  $("feed").innerHTML = "";
+  $("run-verdict").textContent = "";
+  kindFilter = new Set(KINDS);
+  buildChips();
+  ["m-calls","m-in","m-out","m-cache"].forEach(id => $(id).textContent = "0");
+  $("m-cost").textContent = "$0";
+
+  const usage = {calls: 0, input: 0, output: 0, cache: 0, cost: 0};
+  const source = new EventSource(`/api/runs/${runId}/events`);
+  activeSource = source;
+  source.addEventListener("artifact", (e) => {
+    const a = JSON.parse(e.data);
+    const el = document.createElement("div");
+    el.className = "artifact " + a.kind;
+    el.dataset.kind = a.kind;
+    el.style.display = kindFilter.has(a.kind) ? "" : "none";
+    el.innerHTML = `<div class="head"><span class="kind">${a.kind}</span>` +
+      `<span>#${a.seq}</span><span>${a.artifact_id}</span></div>` +
+      `<div class="summary">${escapeHtml(a.summary || "")}</div>`;
+    $("feed").appendChild(el);
+  });
+  source.addEventListener("usage", (e) => {
+    const rec = JSON.parse(e.data);
+    usage.calls += 1;
+    usage.input += rec.usage.input_tokens;
+    usage.output += rec.usage.output_tokens;
+    usage.cache += rec.usage.cache_read_tokens;
+    if (rec.cost_usd != null) usage.cost += rec.cost_usd;
+    $("m-calls").textContent = usage.calls;
+    $("m-in").textContent = usage.input.toLocaleString();
+    $("m-out").textContent = usage.output.toLocaleString();
+    $("m-cache").textContent = usage.cache.toLocaleString();
+    $("m-cost").textContent = "$" + usage.cost.toFixed(4);
+  });
+  source.addEventListener("done", (e) => {
+    const d = JSON.parse(e.data);
+    const v = $("run-verdict");
+    v.textContent = `▸ ${d.status}: ${d.verdict || "no verdict"}` +
+      (d.claim_id ? `  (claim ${d.claim_id})` : "");
+    v.className = d.verdict === "canonized" ? "ok" : "bad";
+    source.close();
+    if (activeSource === source) activeSource = null;
+    refreshRuns();
+  });
+  source.onerror = () => { source.close(); };
+}
+
+/* ---------- settings ---------- */
+async function loadKeys() {
+  const status = await (await fetch("/api/settings/keys")).json();
+  const box = $("keyrows");
+  box.innerHTML = "";
+  for (const [name, info] of Object.entries(status).sort()) {
+    if (!info.needs_key && !info.local) continue;  // scripted
+    const row = document.createElement("div");
+    row.className = "keyrow";
+    if (info.needs_key) {
+      row.innerHTML = `
+        <span class="name">${name}<br><span class="muted">${info.key_env}</span></span>
+        <input type="password" data-env="${info.key_env}" placeholder="paste key…" autocomplete="off">
+        <span class="hint ${info.key_set ? "set" : ""}">${info.key_set ? "set " + info.key_hint : "not set"}</span>`;
+    } else {
+      row.innerHTML = `
+        <span class="name">${name}<br><span class="muted">local — no key</span></span>
+        <input data-env="" disabled placeholder="${info.base_url}">
+        <span class="hint set">ready</span>`;
+    }
+    box.appendChild(row);
+  }
+}
+
+$("k-save").onclick = async () => {
+  $("k-error").textContent = "";
+  const updates = {};
+  document.querySelectorAll("#keyrows input[data-env]").forEach(input => {
+    const env = input.dataset.env;
+    if (!env) return;
+    const value = input.value.trim();
+    if (value === "-") updates[env] = "";
+    else if (value) updates[env] = value;
+  });
+  if (!Object.keys(updates).length) return;
+  try {
+    const resp = await fetch("/api/settings/keys", {
+      method: "POST", headers: {"content-type": "application/json"},
+      body: JSON.stringify({updates}),
+    });
+    const body = await resp.json();
+    if (!resp.ok) throw new Error(body.detail || resp.statusText);
+    loadKeys(); loadProviders();
+  } catch (err) {
+    $("k-error").textContent = String(err.message || err);
+  }
+};
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c =>
+    ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+/* ---------- boot ---------- */
+loadProviders();
+refreshRuns();
+setInterval(() => {
+  if ($("view-runs").classList.contains("active")) refreshRuns();
+}, 4000);
+</script>
+</body>
+</html>

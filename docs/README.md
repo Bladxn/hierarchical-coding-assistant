@@ -42,7 +42,14 @@ Every run leaves a typed, hash-chained trail in the ledger: `Mandate` →
 - **Independent replication.** The replicator receives only the
   preregistration and the patch — never the original reasoning — re-applies
   the edits in a fresh clone, asserts the pinned tree sha is reproduced, and
-  re-runs. A contradicting replication auto-retracts the result.
+  re-runs. A contradicting first replication triggers further independent
+  runs: unanimous contradiction retracts the result; *mixed* verdicts file a
+  `MetaphysicsTicket` that quarantines it as nondeterministic (VISION §6) —
+  flakiness is a research subject, not grounds for retraction or canonization.
+- **Hard budgets.** Every run is metered (per-call token usage and estimated
+  cost in `<ledger>/metrics.jsonl`); `--budget-usd` / `--budget-tokens` halt
+  the loop *before* the next call once exhausted — VISION Phase D's
+  external-budget anchor.
 - **Authority merges nothing.** `canonize()` is the single merge choke
   point: corroborated verdict ∧ intact prereg hash ∧ corroborating
   replication ∧ survived attack ∧ target still at the preregistered base ref
@@ -57,12 +64,43 @@ pip install -e . --no-build-isolation
 # offline end-to-end demo: planted bug, scripted swarm, full trail
 swarm demo
 
-# against a real repo with the Anthropic API (needs ANTHROPIC_API_KEY)
+# which providers are configured?
+swarm providers
+
+# against a real repo (auto-selects the first provider with a key)
 swarm run "fix the failing test" --repo /path/to/repo
+
+# pick a provider/model and cap the spend
+swarm run "fix the failing test" --repo /path/to/repo \
+  --provider deepseek --model deepseek-chat --budget-usd 0.50
+
+# local models (Ollama / vLLM / LM Studio; no key needed)
+swarm run "fix the failing test" --repo /path/to/repo \
+  --provider ollama --model qwen3
+
+# the web dashboard: live loop view, ledger browser, key management
+swarm serve            # http://127.0.0.1:8000
 
 # inspect and verify any ledger
 swarm ledger show /path/to/repo/.swarm-ledger
 ```
+
+### Providers
+
+| `--provider` | needs | structured output |
+|---|---|---|
+| `anthropic` | `ANTHROPIC_API_KEY` | native (`messages.parse`, prompt caching, adaptive thinking) |
+| `openai` | `OPENAI_API_KEY` | native json_schema |
+| `gemini` | `GEMINI_API_KEY` | native json_schema (OpenAI-compat endpoint) |
+| `deepseek` | `DEEPSEEK_API_KEY` | json_object + bounded repair loop |
+| `ollama` / `vllm` / `lmstudio` | nothing (set `*_BASE_URL` to override the port) | native; pass `--model` |
+| `scripted` | nothing | offline deterministic (tests/demo) |
+
+Keys come from the environment, a project `.env`, or `~/.swarm/.env` — the
+file the dashboard's Settings page writes (0600, atomic). Weak local models
+handle scout/theorist fine but the preregistration and implementation steps
+want a frontier model: `PreregDraft` carries a discriminated criterion union
+that small models misformat (the repair loop catches most of it).
 
 **Read [`PROMPTING.md`](PROMPTING.md) before your first real run** — in this
 system your goal statement (the Mandate) is the axiom every safeguard checks
@@ -81,16 +119,22 @@ src/swarm/
   artifacts.py       typed ledger artifacts (frozen; content-hash identity)
   ledger.py          append-only JSONL + tamper-evident hash chain; typed views
   canon.py           the mechanical canonization gate
+  metrics.py         per-call usage records, cost estimation, hard budgets
   providers/         LLMProvider protocol; Anthropic (structured outputs,
-                     claude-opus-4-8, adaptive thinking) + deterministic scripted
+                     prompt caching, adaptive thinking), OpenAI-compatible
+                     (OpenAI/DeepSeek/Gemini/local), registry + retries,
+                     deterministic scripted
   functions/         epistemic functions: scout, theorist, experimentalist,
-                     adversary, replicator
-  execution/         EnvSpec (content-hashed), workspaces (fresh clones),
-                     provenance (trusted scopes + HMAC), subprocess & docker runners
+                     adversary, replicator (with metaphysics quarantine)
+  execution/         EnvSpec (content-hashed, env-var validated), workspaces
+                     (fresh clones), provenance (trusted scopes + HMAC),
+                     subprocess & docker runners
   graph/             the LangGraph loop; state is ids-only over the ledger
+  server/            FastAPI dashboard: live SSE run view, ledger browser,
+                     key settings (`swarm serve`)
   demo.py, cli.py    bundled offline scenario; `swarm` CLI
 examples/buggy_calc/ demo target with a planted off-by-one bug
-tests/               75 offline tests pinning every invariant above
+tests/               166 offline tests pinning every invariant above
 ```
 
 ## Tests
@@ -106,6 +150,12 @@ daemon is present).
 ## Status
 
 Phases A and B of `VISION.md` are implemented, plus the Phase C seed
-(pre-implementation adversary + mechanical canonization). Future work, per
+(pre-implementation adversary + mechanical canonization) and Phase D's
+anchor (hard external token/dollar budgets with full per-call metering).
+Production hardening in place: multi-provider with retries and prompt
+caching, flake quarantine (metaphysics queue), env-var validation on
+EnvSpec, head+tail evidence truncation, ledger size caps, clean fatal
+verdicts for runner failures, and a local web dashboard. Future work, per
 the vision: the full swarm (concurrent cells, expeditions, bounty-driven
-adversaries) and the attention economy (stakes, calibration, the Allocator).
+adversaries) and the rest of the attention economy (stakes, calibration,
+the Allocator).

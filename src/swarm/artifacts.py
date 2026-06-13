@@ -212,6 +212,20 @@ class Retraction(Frozen):
     reason: str
 
 
+class MetaphysicsTicket(Frozen):
+    """A quarantined nondeterministic result (VISION §6).
+
+    Filed when clean-room replications of the same prereg+patch disagree
+    with *each other*: the result is neither corroborated nor refuted —
+    the universe under study is misbehaving. The result is parked for
+    investigation instead of being retracted or canonized."""
+
+    kind: Literal["metaphysics"] = "metaphysics"
+    result: ArtifactId  # the quarantined original ExperimentResult
+    verdicts: list[Verdict] = Field(min_length=2)  # original first, then replications
+    reason: str
+
+
 Artifact = Annotated[
     Union[
         Mandate,
@@ -223,6 +237,7 @@ Artifact = Annotated[
         Attack,
         Claim,
         Retraction,
+        MetaphysicsTicket,
     ],
     Field(discriminator="kind"),
 ]

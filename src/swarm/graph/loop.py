@@ -21,8 +21,8 @@ from pathlib import Path
 from swarm.canon import CanonRefused, canonize
 from swarm.execution.envspec import EnvSpec
 from swarm.execution.provenance import Signer
-from swarm.execution.runner import Runner
-from swarm.execution.workspace import Workspace, _git
+from swarm.execution.runner import Runner, RunnerUnavailable, TreeMismatchError
+from swarm.execution.workspace import GitError, Workspace, _git
 from swarm.functions.adversary import attack_prereg
 from swarm.functions.experimentalist import implement, preregister
 from swarm.functions.replicator import replicate_result
@@ -108,22 +108,30 @@ def build_loop(
         patch = implement(ledger.view(), provider, state["prereg_id"], target)
         return {"patch_id": ledger.append(patch)}
 
+    _FATAL = (TreeMismatchError, RunnerUnavailable, GitError)
+
     def run_experiment_node(state: LoopState) -> dict:
         view = ledger.view()
         prereg = view.get(state["prereg_id"])
         patch = view.get(state["patch_id"])
-        with Workspace.create(target, prereg.base_ref) as ws:
-            result = runner.run(prereg, patch, ws, signer)
+        try:
+            with Workspace.create(target, prereg.base_ref) as ws:
+                result = runner.run(prereg, patch, ws, signer)
+        except _FATAL as err:
+            return {"verdict": f"fatal: {err}"}
         return {"result_id": ledger.append(result)}
 
     def replicate_node(state: LoopState) -> dict:
-        artifacts = replicate_result(
-            ledger.view(),
-            state["result_id"],
-            target_repo=target,
-            runner=runner,
-            signer=signer,
-        )
+        try:
+            artifacts = replicate_result(
+                ledger.view(),
+                state["result_id"],
+                target_repo=target,
+                runner=runner,
+                signer=signer,
+            )
+        except _FATAL as err:
+            return {"verdict": f"fatal: {err}"}
         for artifact in artifacts:
             ledger.append(artifact)
         return {}
@@ -154,7 +162,12 @@ def build_loop(
             return "preregister"
         return "halt_blocked"
 
+    def _fatal(state: LoopState) -> bool:
+        return str(state.get("verdict") or "").startswith("fatal:")
+
     def after_experiment(state: LoopState) -> str:
+        if _fatal(state):
+            return "halt_fatal"
         result = ledger.get(state["result_id"])
         if result.verdict == "corroborated":
             return "replicate"
@@ -165,7 +178,11 @@ def build_loop(
         return "halt_exhausted"
 
     def after_replicate(state: LoopState) -> str:
+        if _fatal(state):
+            return "halt_fatal"
         view = ledger.view()
+        if view.metaphysics_for(state["result_id"]) is not None:
+            return "halt_metaphysics"
         replications = view.replications_of(state["result_id"])
         contradicted = view.retraction_of(state["result_id"]) is not None
         if replications and not contradicted and all(
@@ -192,6 +209,12 @@ def build_loop(
         make_halt("inconclusive: experiment hit an infrastructure error (metaphysics queue)"),
     )
     graph.add_node("halt_retracted", make_halt("retracted: replication contradicted the result"))
+    graph.add_node(
+        "halt_metaphysics",
+        make_halt("quarantined: nondeterministic result under study (metaphysics queue)"),
+    )
+    # the fatal verdict text was set where the error was caught; keep it
+    graph.add_node("halt_fatal", lambda state: {})
 
     graph.add_edge(START, "scout")
     graph.add_edge("scout", "theorist")
@@ -202,7 +225,8 @@ def build_loop(
     graph.add_conditional_edges("run_experiment", after_experiment)
     graph.add_conditional_edges("replicate", after_replicate)
     graph.add_edge("canonize", END)
-    for halt in ("halt_exhausted", "halt_blocked", "halt_inconclusive", "halt_retracted"):
+    for halt in ("halt_exhausted", "halt_blocked", "halt_inconclusive",
+                 "halt_retracted", "halt_metaphysics", "halt_fatal"):
         graph.add_edge(halt, END)
 
     return graph.compile()

@@ -19,6 +19,7 @@ from swarm.execution.workspace import Workspace
 from swarm.ledger import LedgerView
 from swarm.providers.base import LLMProvider
 from swarm.functions.schemas import ObservationDraft
+from swarm.textutil import head_tail
 
 _SYSTEM = (
     "You are the Scout function of a scientific software swarm. You receive "
@@ -42,7 +43,7 @@ def _capture(argv: list[str], workspace: Workspace, env: EnvSpec) -> Evidence:
             command=" ".join(argv),
             cwd=str(workspace.path),
             exit_code=proc.returncode,
-            output_excerpt=(proc.stdout + proc.stderr)[-3000:],
+            output_excerpt=head_tail(proc.stdout + proc.stderr),
         )
     except subprocess.TimeoutExpired:
         return Evidence(

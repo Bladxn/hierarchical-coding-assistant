@@ -1,9 +1,10 @@
 import pytest
 
 from conftest import CORRECT_PATCH, WRONG_PATCH, pipeline
+import swarm.canon as canon_mod
 from swarm.artifacts import Attack, Retraction
 from swarm.canon import CanonRefused, canonize, evaluate
-from swarm.execution.workspace import _git
+from swarm.execution.workspace import GitError, _git
 from swarm.functions.replicator import replicate_result
 
 
@@ -104,3 +105,29 @@ def test_stale_target_is_refused(ledger, target_repo, envspec, runner):
     )
     with pytest.raises(CanonRefused, match="stale"):
         canonize(ledger, rid, repo)
+
+
+def test_canonize_restores_target_when_final_commit_fails(
+    ledger, target_repo, envspec, runner, monkeypatch
+):
+    repo, prereg, rid = _full_setup(ledger, target_repo, envspec, runner)
+    _replicate(ledger, repo, rid, runner)
+    _survive_attack(ledger, prereg)
+    stats = repo / "buggy_calc" / "stats.py"
+    original_content = stats.read_text()
+    original_head = _git(repo, "rev-parse", "HEAD")
+    real_git = canon_mod._git
+
+    def fail_target_commit(cwd, *args):
+        if cwd == repo and "commit" in args:
+            raise GitError("forced commit failure")
+        return real_git(cwd, *args)
+
+    monkeypatch.setattr(canon_mod, "_git", fail_target_commit)
+
+    with pytest.raises(GitError, match="forced commit failure"):
+        canonize(ledger, rid, repo)
+
+    assert stats.read_text() == original_content
+    assert _git(repo, "rev-parse", "HEAD") == original_head
+    assert _git(repo, "status", "--porcelain") == ""

@@ -43,6 +43,9 @@ def test_falsifiable_criteria_survive(ledger, target_repo, envspec, mandate_id):
     attack = attack_prereg(ledger.view(), provider, prereg_id, repo)
     assert attack.verdict == "survived"
     assert attack.target == prereg_id
+    _, prompt = provider.calls[0]
+    assert "Criterion-to-mandate coverage map" in prompt
+    assert "attack whether this is a faithful proxy" in prompt
 
 
 def test_llm_blocking_objection_blocks(ledger, target_repo, envspec, mandate_id):

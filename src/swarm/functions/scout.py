@@ -8,18 +8,15 @@ never interpret.)
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from pathlib import Path
 
 from swarm.artifacts import Evidence, Observation
 from swarm.execution.envspec import EnvSpec
-from swarm.execution.runner import scrubbed_env
+from swarm.execution import project_adapter
 from swarm.execution.workspace import Workspace
 from swarm.ledger import LedgerView
 from swarm.providers.base import LLMProvider
 from swarm.functions.schemas import ObservationDraft
-from swarm.textutil import head_tail
 
 _SYSTEM = (
     "You are the Scout function of a scientific software swarm. You receive "
@@ -29,51 +26,8 @@ _SYSTEM = (
 )
 
 
-def _capture(argv: list[str], workspace: Workspace, env: EnvSpec) -> Evidence:
-    try:
-        proc = subprocess.run(
-            argv,
-            cwd=workspace.path,
-            env=scrubbed_env(env, workspace),
-            capture_output=True,
-            text=True,
-            timeout=env.timeout_s,
-        )
-        return Evidence(
-            command=" ".join(argv),
-            cwd=str(workspace.path),
-            exit_code=proc.returncode,
-            output_excerpt=head_tail(proc.stdout + proc.stderr),
-        )
-    except subprocess.TimeoutExpired:
-        return Evidence(
-            command=" ".join(argv),
-            cwd=str(workspace.path),
-            output_excerpt=f"timed out after {env.timeout_s}s",
-        )
-
-
 def gather_evidence(workspace: Workspace, env: EnvSpec) -> list[Evidence]:
-    evidence = [
-        _capture(
-            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-             "--rootdir", str(workspace.path)],
-            workspace,
-            env,
-        ),
-        _capture(["git", "log", "-1", "--oneline"], workspace, env),
-    ]
-    listing = "\n".join(
-        sorted(
-            str(p.relative_to(workspace.path))
-            for p in workspace.path.rglob("*.py")
-            if ".git" not in p.parts
-        )
-    )
-    evidence.append(
-        Evidence(command="rglob *.py", cwd=str(workspace.path), output_excerpt=listing)
-    )
-    return evidence
+    return project_adapter.gather_baseline_evidence(workspace, env)
 
 
 def scout(

@@ -42,6 +42,9 @@ whose exit code must match (`CommandCriterion`). If no set of passing tests
 and exit codes could demonstrate your goal, the swarm cannot demonstrate it
 either, and the run will fail honestly rather than pretend.
 
+Today the project helpers assume Python/pytest. They own baseline evidence,
+criterion evaluation, and implementation context selection.
+
 ---
 
 ## 2. Where your words go
@@ -176,13 +179,13 @@ problems. Checklist:
   against `HEAD` at mandate time (`base_ref`); uncommitted changes are
   invisible to every clone. Canonization also refuses if `HEAD` moves
   during the run ("stale" — see §7).
-- **Tests must run as `python -m pytest` from the repo root with
-  `PYTHONPATH=<repo root>`.** That is exactly how the runner invokes them
-  (see `execution/runner.py`). Flat layouts (package dir at the root) work
-  out of the box; src-layouts need the package importable some other way
-  (e.g. installed into the interpreter).
-- **The child environment is an allowlist**: `PATH`, `HOME`, `LANG`,
-  `TMPDIR`, plus `PYTHONDONTWRITEBYTECODE=1` and the pinned `PYTHONPATH`.
+- **With the default helpers, tests must run as `python -m pytest` from the
+  repo root with `PYTHONPATH=<repo root>`.** Flat layouts (package dir at the
+  root) work out of the box; src-layouts need the package importable some other
+  way (e.g. installed into the interpreter).
+- **The child environment is an allowlist**: `PATH`, home/temp variables,
+  Windows process basics such as `SystemRoot`, plus `PYTHONDONTWRITEBYTECODE=1`
+  and the pinned `PYTHONPATH`.
   Anything else your tests need from the environment will be absent.
   Dependencies must be installed in the same Python environment that runs
   `swarm` (the runner uses `sys.executable`).
@@ -340,9 +343,9 @@ carries `clarifications` (question/answer exchanges with you) and
 `ratified_criteria` (criteria you approved), but no interactive flow
 populates them — today, Principle 3's commit-a-failing-test workflow is the
 manual equivalent of ratification. Also not yet built, per `VISION.md`:
-concurrent cells/expeditions, bounty-driven adversaries, and the staking
-economy. The single-cell loop you're prompting is Phase A+B plus the
-adversary seed.
+concurrent cells/expeditions, non-Python project support, independent
+solution replication, bounty-driven adversaries, and the staking economy. The
+single-cell loop you're prompting is Phase A+B plus the adversary seed.
 
 ---
 

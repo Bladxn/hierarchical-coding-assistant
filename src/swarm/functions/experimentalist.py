@@ -11,6 +11,7 @@ from pathlib import Path
 
 from swarm.artifacts import PatchArtifact, Preregistration
 from swarm.execution.envspec import EnvSpec
+from swarm.execution import project_adapter
 from swarm.execution.workspace import Workspace
 from swarm.ids import ArtifactId
 from swarm.ledger import LedgerView
@@ -23,7 +24,9 @@ _PREREG_SYSTEM = (
     "designing a preregistration. Choose the cheapest criteria that can "
     "falsify the hypothesis: concrete pytest node ids that must pass, and "
     "commands whose exit codes must match. Criteria are committed before "
-    "any implementation exists and cannot be changed afterwards."
+    "any implementation exists and cannot be changed afterwards. In the "
+    "rationale, map each criterion to the mandate and explain what it can "
+    "falsify."
 )
 
 _IMPLEMENT_SYSTEM = (
@@ -32,9 +35,6 @@ _IMPLEMENT_SYSTEM = (
     "make the preregistered criteria pass IF the hypothesis is true. Change "
     "only what the hypothesis warrants."
 )
-
-_MAX_FILE_CHARS = 8000
-
 
 class PreregNotFiledError(RuntimeError):
     """Implementation attempted before the preregistration was in the ledger."""
@@ -60,16 +60,22 @@ def preregister(
         if prior_objections
         else ""
     )
+    observations_text = _observations_with_evidence(view)
+    falsified_text = _falsified_hypotheses(view)
     draft = provider.parse(
         system=_PREREG_SYSTEM,
         prompt=(
             f"Goal (mandate): {mandate.stated_goal}\n"
             f"Hypothesis under test: {hypothesis.claim}\n\n"
+            f"Relevant observations and evidence:\n{observations_text}\n\n"
+            f"Already-falsified hypotheses:\n{falsified_text}\n\n"
             f"{objections_text}\n"
-            "Define the success criteria for this experiment."
+            "Define the success criteria for this experiment. The rationale "
+            "must map each criterion to the mandate and state what evidence "
+            "would falsify the hypothesis."
         ),
         schema=PreregDraft,
-        context=[hypothesis],
+        context=[hypothesis, *view.observations()],
     )
     return Preregistration(
         hypothesis=hypothesis_id,
@@ -80,15 +86,31 @@ def preregister(
     )
 
 
-def _workspace_sources(workspace: Workspace) -> str:
-    chunks = []
-    for path in sorted(workspace.path.rglob("*.py")):
-        if ".git" in path.parts:
-            continue
-        rel = path.relative_to(workspace.path)
-        text = head_tail(path.read_text(), _MAX_FILE_CHARS - 2000, 2000)
-        chunks.append(f"--- {rel} ---\n{text}")
-    return "\n\n".join(chunks)
+def _observations_with_evidence(view: LedgerView) -> str:
+    chunks: list[str] = []
+    for obs in view.observations():
+        evidence_lines = []
+        for evidence in obs.evidence[:3]:
+            excerpt = head_tail(evidence.output_excerpt, 500, 500)
+            evidence_lines.append(
+                f"  $ {evidence.command} (exit {evidence.exit_code})\n{excerpt}"
+            )
+        chunks.append(f"- {obs.statement}\n" + "\n".join(evidence_lines))
+    return "\n\n".join(chunks) if chunks else "(none recorded)"
+
+
+def _falsified_hypotheses(view: LedgerView) -> str:
+    falsified = [
+        view.get(hid).claim for hid in sorted(view.falsified_hypothesis_ids())
+    ]
+    return "\n".join(f"- {claim}" for claim in falsified) if falsified else "(none yet)"
+
+
+def _implementation_evidence(view: LedgerView) -> list:
+    evidence = []
+    for obs in view.observations():
+        evidence.extend(obs.evidence)
+    return evidence
 
 
 def implement(
@@ -106,12 +128,15 @@ def implement(
     hypothesis = view.get(prereg.hypothesis)
     criteria_text = "\n".join(f"- {c.model_dump_json()}" for c in prereg.criteria)
     with Workspace.create(target_repo, prereg.base_ref) as ws:
+        source_context = project_adapter.implementation_context(
+            ws, _implementation_evidence(view)
+        )
         draft = provider.parse(
             system=_IMPLEMENT_SYSTEM,
             prompt=(
                 f"Hypothesis: {hypothesis.claim}\n\n"
                 f"Preregistered criteria (immutable):\n{criteria_text}\n\n"
-                f"Source files:\n{_workspace_sources(ws)}\n\n"
+                f"Targeted source context:\n{source_context}\n\n"
                 "Produce the edits."
             ),
             schema=PatchDraft,

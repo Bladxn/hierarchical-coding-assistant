@@ -23,6 +23,11 @@ instrumentable, and experiments on it are nearly free: you can run the code, mut
 it, fuzz it, bisect its history, and replay any state. No human scientist has ever had a
 laboratory this good. An AI swarm can exploit it ruthlessly.
 
+The current implementation is deliberately narrower than this vision: it is strongest when a
+goal can be reduced to executable, falsifiable criteria such as tests and commands. Broader
+architecture, product, UX, and taste judgments still require human-authored criteria or future
+adapters that can turn those judgments into evidence.
+
 So we rebuild this assistant not as a hierarchy of employees but as a **swarm of
 investigators** that converges on working software the way a scientific community converges on
 truth: through competing hypotheses, preregistered experiments, adversarial review, and an

@@ -1,5 +1,5 @@
-from conftest import CORRECT_PATCH, CRITERIA
-from swarm.artifacts import FileEdit
+from conftest import CORRECT_PATCH, CRITERIA, WRONG_PATCH, pipeline
+from swarm.artifacts import Evidence, FileEdit, Hypothesis, Observation
 from swarm.functions.experimentalist import implement, preregister
 from swarm.functions.schemas import (
     HypothesisDraft,
@@ -52,9 +52,7 @@ def test_theorist_links_rivals_and_feeds_back_falsifications(
 
 
 def test_preregister_builds_from_hypothesis(ledger, target_repo, envspec, mandate_id):
-    from swarm.artifacts import Hypothesis
-
-    repo, base_sha = target_repo
+    _, base_sha = target_repo
     hyp_id = ledger.append(Hypothesis(claim="c", mandate=mandate_id))
     provider = ScriptedProvider(
         {PreregDraft: [PreregDraft(criteria=CRITERIA, rationale="r")]}
@@ -64,6 +62,40 @@ def test_preregister_builds_from_hypothesis(ledger, target_repo, envspec, mandat
     assert prereg.serves == mandate_id
     assert prereg.base_ref == base_sha
     assert len(prereg.criteria) == 2
+
+
+def test_preregister_prompt_includes_observations_and_falsifications(
+    ledger, target_repo, envspec, runner
+):
+    mid, _, _, _, result = pipeline(ledger, target_repo, envspec, runner, WRONG_PATCH)
+    ledger.append(result)
+    _, base_sha = target_repo
+    ledger.append(
+        Observation(
+            statement="the mean test fails",
+            evidence=[
+                Evidence(
+                    command="pytest tests/test_stats.py::test_mean_of_known_values",
+                    output_excerpt="tests/test_stats.py::test_mean_of_known_values failed",
+                )
+            ],
+            observed_at=base_sha,
+            mandate=mid,
+        )
+    )
+    hyp_id = ledger.append(Hypothesis(claim="new rival", mandate=mid))
+    provider = ScriptedProvider(
+        {PreregDraft: [PreregDraft(criteria=CRITERIA, rationale="r")]}
+    )
+
+    preregister(ledger.view(), provider, hyp_id, envspec)
+
+    _, prompt = provider.calls[0]
+    assert "Relevant observations and evidence" in prompt
+    assert "Already-falsified hypotheses" in prompt
+    assert "mean() has an off-by-one denominator" in prompt
+    assert "test_mean_of_known_values" in prompt
+    assert "must map each criterion to the mandate" in prompt
 
 
 def test_implement_pins_patch_to_prereg_and_tree(ledger, target_repo, envspec, mandate_id):

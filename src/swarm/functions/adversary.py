@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from swarm.artifacts import Attack, Objection, Preregistration
-from swarm.execution.runner import evaluate_criterion
+from swarm.execution import project_adapter
 from swarm.execution.workspace import Workspace
 from swarm.ids import ArtifactId
 from swarm.ledger import LedgerView
@@ -45,7 +45,9 @@ def attack_prereg(
     # Layer 1: mechanical vacuity check against the unpatched tree.
     with Workspace.create(target_repo, prereg.base_ref) as ws:
         for i, criterion in enumerate(prereg.criteria):
-            outcome, _ = evaluate_criterion(i, criterion, ws, prereg.environment)
+            outcome, _ = project_adapter.evaluate_criterion(
+                i, criterion, ws, prereg.environment
+            )
             if outcome.passed:
                 objections.append(
                     Objection(
@@ -62,12 +64,18 @@ def attack_prereg(
     criteria_text = "\n".join(
         f"{i}: {c.model_dump_json()}" for i, c in enumerate(prereg.criteria)
     )
+    coverage_text = "\n".join(
+        f"{i}: criterion {i} is intended to serve mandate {prereg.serves}; "
+        "attack whether this is a faithful proxy for the user's goal."
+        for i, _ in enumerate(prereg.criteria)
+    )
     draft = provider.parse(
         system=_SYSTEM,
         prompt=(
             f"Mandate: {mandate.stated_goal}\n\n"
             f"Preregistered criteria:\n{criteria_text}\n\n"
-            "Attack the criteria."
+            f"Criterion-to-mandate coverage map:\n{coverage_text}\n\n"
+            "Attack the criteria and their mandate coverage."
         ),
         schema=AttackDraft,
         context=[prereg],

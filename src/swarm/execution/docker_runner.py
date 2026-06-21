@@ -24,8 +24,9 @@ from swarm.artifacts import (
     TestCriterion,
 )
 from swarm.execution.envspec import EnvSpec
+from swarm.execution import project_adapter
 from swarm.execution.provenance import Signer
-from swarm.execution.runner import RunnerUnavailable, execute_experiment, parse_junit
+from swarm.execution.runner import RunnerUnavailable, execute_experiment
 from swarm.execution.workspace import Workspace
 from swarm.ids import ArtifactId
 from swarm.textutil import head_tail
@@ -160,7 +161,7 @@ class DockerRunner:
                     ),
                     evidence,
                 )
-            tests, failures, errors = parse_junit(junit_host)
+            tests, failures, errors = project_adapter.parse_junit(junit_host)
         finally:
             junit_host.unlink(missing_ok=True)
         if tests == 0:

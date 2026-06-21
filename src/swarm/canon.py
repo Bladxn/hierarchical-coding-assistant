@@ -20,7 +20,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from swarm.artifacts import Claim, ExperimentResult, Preregistration
-from swarm.execution.workspace import GitError, _git
+from swarm.execution.workspace import GitError, Workspace, _git
 from swarm.hashing import content_hash
 from swarm.ids import ArtifactId
 from swarm.ledger import Ledger
@@ -35,6 +35,29 @@ class CanonRefused(Exception):
     def __init__(self, decision: CanonDecision):
         self.decision = decision
         super().__init__("; ".join(decision.reasons))
+
+
+def _edited_paths(patch) -> list[str]:
+    return [edit.path for edit in patch.edits]
+
+
+def _ensure_clean_target(target: Path) -> None:
+    status = _git(target, "status", "--porcelain")
+    if status:
+        raise GitError(
+            "target has uncommitted changes; "
+            "commit or stash them before canonization"
+        )
+
+
+def _verify_patch_tree_before_touching_target(target: Path, prereg, patch) -> None:
+    with Workspace.create(target, prereg.base_ref) as ws:
+        _, tree_sha = ws.apply_edits(list(patch.edits))
+    if tree_sha != patch.tree_sha:
+        raise GitError(
+            f"accepted patch tree {patch.tree_sha[:12]} was not reproduced "
+            f"in a clean clone (got {tree_sha[:12]})"
+        )
 
 
 def evaluate(ledger: Ledger, result_id: ArtifactId) -> CanonDecision:
@@ -97,6 +120,10 @@ def canonize(
     if not decision.allowed:
         raise CanonRefused(decision)
 
+    paths = _edited_paths(patch)
+    _ensure_clean_target(target)
+    _verify_patch_tree_before_touching_target(target, prereg, patch)
+
     replications = [
         r.artifact_id
         for r in view.replications_of(result_id)
@@ -114,32 +141,41 @@ def canonize(
         status="satisfied",
     )
 
-    # Land the change: re-apply the pinned edits on the target's main line.
-    # Stage only the pinned paths — `add -A` would sweep unrelated untracked
-    # files (e.g. the repo-local .swarm-ledger) into the commit and the tree
-    # check below would rightly refuse it.
-    for edit in patch.edits:
-        dest = target / edit.path
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(edit.new_content)
-    _git(target, "add", "--", *(edit.path for edit in patch.edits))
-    _git(
-        target,
-        "-c",
-        "user.email=swarm@local",
-        "-c",
-        "user.name=swarm",
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "--quiet",
-        "-m",
-        f"Canonize {claim.artifact_id}: {result_id}",
-    )
+    # Land the change only after the pinned tree was reproduced elsewhere.
+    # The repo is clean, so resetting to the original head is safe on failure.
+    original_head = head
+    try:
+        for edit in patch.edits:
+            dest = target / edit.path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(edit.new_content)
+        _git(target, "add", "--", *paths)
+        _git(
+            target,
+            "-c",
+            "user.email=swarm@local",
+            "-c",
+            "user.name=swarm",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "--no-verify",
+            "-m",
+            f"Canonize {claim.artifact_id}: {result_id}",
+        )
+    except Exception:
+        _git(target, "reset", "--hard", original_head)
+        raise
     new_tree = _git(target, "rev-parse", "HEAD^{tree}")
     if new_tree != patch.tree_sha:
+        try:
+            _git(target, "reset", "--hard", original_head)
+        except GitError:
+            pass
         raise GitError(
-            f"canonized tree {new_tree[:12]} does not match pinned {patch.tree_sha[:12]}"
+            f"canonized tree {new_tree[:12]} does not match pinned "
+            f"{patch.tree_sha[:12]}"
         )
     ledger.append(claim)
     return claim

@@ -1,10 +1,12 @@
 # Swarm: a scientific agent swarm for programming problems
 
-Swarm tackles programming problems the way a research community converges on
-truth: competing hypotheses, preregistered experiments, adversarial review,
-and an append-only ledger of reproducible evidence. **`VISION.md`** (repo
-root) is the authoritative spec; this is the implementation of its Phase A
-and Phase B, plus the Phase C seed.
+Swarm tackles executable, falsifiable programming problems the way a research
+community converges on truth: competing hypotheses, preregistered experiments,
+adversarial review, and an append-only ledger of reproducible evidence. It is
+strongest when success can be witnessed by tests or commands; broader product,
+UX, architecture, and taste judgments still need human-authored criteria.
+**`VISION.md`** (repo root) is the long-range spec; this is the implementation
+of its Phase A and Phase B, plus the Phase C seed.
 
 ## The epistemic loop
 
@@ -33,12 +35,16 @@ Every run leaves a typed, hash-chained trail in the ledger: `Mandate` →
 - **Preregistration before implementation.** `implement()` loads criteria
   exclusively from the ledger and refuses to run until they are filed;
   artifact ids are content hashes, so criteria cannot be quietly amended —
-  the runner re-records the hash and canonization re-checks it.
+  the runner re-records the hash and canonization re-checks it. The
+  preregistration prompt is grounded in observations, evidence excerpts, prior
+  falsifications, and a criterion-to-mandate rationale.
 - **Two hypotheses minimum.** The theorist's output schema rejects a lone
   hypothesis.
 - **Adversary attacks the criteria before the code.** Every criterion is
   executed against the unpatched tree; one that already passes is vacuous
   and blocks the preregistration ("a test that cannot fail proves nothing").
+  The LLM critique also attacks whether each criterion is a faithful proxy for
+  the user's mandate.
 - **Independent replication.** The replicator receives only the
   preregistration and the patch — never the original reasoning — re-applies
   the edits in a fresh clone, asserts the pinned tree sha is reproduced, and
@@ -54,6 +60,10 @@ Every run leaves a typed, hash-chained trail in the ledger: `Mandate` →
   point: corroborated verdict ∧ intact prereg hash ∧ corroborating
   replication ∧ survived attack ∧ target still at the preregistered base ref
   — or `CanonRefused`.
+
+Canonization now verifies the accepted patch in a clean clone before touching
+the target repo. If final application fails, edited paths and index entries are
+restored.
 
 ## Quick start
 
@@ -128,13 +138,13 @@ src/swarm/
                      adversary, replicator (with metaphysics quarantine)
   execution/         EnvSpec (content-hashed, env-var validated), workspaces
                      (fresh clones), provenance (trusted scopes + HMAC),
-                     subprocess & docker runners
+                     Python/pytest helpers, subprocess & docker runners
   graph/             the LangGraph loop; state is ids-only over the ledger
   server/            FastAPI dashboard: live SSE run view, ledger browser,
                      key settings (`swarm serve`)
   demo.py, cli.py    bundled offline scenario; `swarm` CLI
 examples/buggy_calc/ demo target with a planted off-by-one bug
-tests/               166 offline tests pinning every invariant above
+tests/               offline tests pinning every invariant above
 ```
 
 ## Tests
@@ -154,8 +164,10 @@ Phases A and B of `VISION.md` are implemented, plus the Phase C seed
 anchor (hard external token/dollar budgets with full per-call metering).
 Production hardening in place: multi-provider with retries and prompt
 caching, flake quarantine (metaphysics queue), env-var validation on
-EnvSpec, head+tail evidence truncation, ledger size caps, clean fatal
-verdicts for runner failures, and a local web dashboard. Future work, per
-the vision: the full swarm (concurrent cells, expeditions, bounty-driven
-adversaries) and the rest of the attention economy (stakes, calibration,
-the Allocator).
+EnvSpec, head+tail evidence truncation, targeted source context, ledger size
+caps, safer canonization, clean fatal verdicts for runner failures, and a local
+web dashboard. Today's project support is Python/pytest. Future work, per the
+vision: the full swarm (concurrent cells, expeditions, bounty-driven
+adversaries), user-ratified criteria, independent solution replication,
+non-Python support, and the rest of the attention economy (stakes,
+calibration, the Allocator).

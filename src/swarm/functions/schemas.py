@@ -37,7 +37,13 @@ class PreregDraft(BaseModel):
         min_length=1,
         description="Falsifiable success criteria, committed before any implementation.",
     )
-    rationale: str = ""
+    rationale: str = Field(
+        default="",
+        description=(
+            "Criterion-to-mandate mapping: explain what each criterion proves "
+            "and what outcome would falsify the hypothesis."
+        ),
+    )
 
 
 class PatchDraft(BaseModel):
